@@ -228,6 +228,7 @@
   .c3-lista li { display:flex; align-items:center; gap:10px; font:700 23px/1.1 var(--grotesca); color:var(--azul); min-width:0; border-bottom:2px solid #eeecf3; padding-bottom:3px; }
   .c3-lista li:last-child { border-bottom:0; }
   .c3-lista li b { flex:none; width:38px; height:30px; display:flex; align-items:center; justify-content:center; background:var(--azul); color:#fff; font-weight:900; font-size:19px; }
+  .c3-lista li .pos { flex:none; width:40px; font:800 14px/1 var(--grotesca); letter-spacing:.04em; color:var(--gris); }
   .c3-lista li .nm { flex:1; min-width:0; white-space:nowrap; overflow:hidden; }
   .c3-lista li .evs { flex:none; display:inline-flex; align-items:center; gap:4px; } .c3-lista li .evs small { font:800 13px var(--grotesca); }
   .c3-lista li .evs .bal { width:20px; height:20px; border-radius:50%; background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='9.2' fill='%23fff' stroke='%23111' stroke-width='1.3'/%3E%3Cpath d='M10 6.1l3.3 2.4-1.3 3.9H8L6.7 8.5z' fill='%23111'/%3E%3C/svg%3E") center/contain no-repeat; }
@@ -302,6 +303,27 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const sinT = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
   const mismo = (a, b) => { a = sinT(a); b = sinT(b); return !!a && !!b && (a === b || a.includes(b) || b.includes(a)); };
+  // ¿este suceso (gol, tarjeta) es de este jugador? Con número, SOLO por número (regla del usuario: el 3 Kevin Silva no es el 23 Nahuel Da Silva).
+  // Sin número (ESPN trae solo el nombre): nombre completo igual, o apellido igual si nadie más del equipo lo comparte.
+  const ultJ = (n) => sinT(n).split(" ").filter(Boolean).pop() || "";
+  const esDeJ = (x, j, todos) => {
+    const n = x.num || ((/^N\.º\s*(\d+)/.exec(x.nombre || "") || [])[1]) || "";
+    if (n && j.num) return n === String(j.num);
+    if (!x.nombre || /^N\.º/.test(x.nombre)) return false;
+    if (sinT(x.nombre) === sinT(j.nombre)) return true;
+    const u = ultJ(x.nombre); if (u.length <= 3 || u !== ultJ(j.nombre)) return false;
+    const L = todos || [];
+    return !L.some((y) => sinT(y.nombre) === sinT(x.nombre)) && L.filter((y) => ultJ(y.nombre) === u).length <= 1;
+  };
+  // posición al lado del número: P · DEF · MED · DEL (de la pestaña «planteles»; si no está, de la línea de la formación)
+  const POS = (t) => { t = sinT(t); return !t ? "" : /porter|arquer|goalkeeper|^g$/.test(t) ? "P" : /defens|lateral|zaguer|back|^d$/.test(t) ? "DEF" :
+    /medio|pivote|volante|interior|mediapunta|midfield|^m$/.test(t) ? "MED" : /delanter|extremo|punta|forward|striker|wing|^f$/.test(t) ? "DEL" : ""; };
+  const posPlantel = (e, j) => { if (!tmCache || !j) return "";
+    const f = tmCache.f.find((r) => (String(r.espn_id) === String(e.id) || sinT(r.equipo) === sinT(e.nombre) || sinT(r.equipo) === sinT(e.largo)) &&
+      ((j.num && String(r.numero) === String(j.num)) || (!j.num && sinT(r.nombre) === sinT(j.nombre))));
+    return f ? POS(f.posicion) : ""; };
+  const posFila = (fi, nFilas) => fi === 0 ? "P" : fi === 1 ? "DEF" : fi === nFilas - 1 ? "DEL" : "MED";
+  async function cargarPlanteles() { try { if (!tmCache || Date.now() - tmCache.t > 600000) tmCache = { t: Date.now(), f: (await T.leerHoja("planteles")) || [] }; } catch (e) {} }
   const fechaYMD = (d) => { const z = new Date(d); return z.getFullYear() + String(z.getMonth() + 1).padStart(2, "0") + String(z.getDate()).padStart(2, "0"); };
   const dias = (n, base) => new Date((base ? +new Date(base) : Date.now()) + n * 864e5);
 
@@ -502,7 +524,7 @@
           for (let g = 0; g < 4; g++) { const sx = evs.find((x) => saleDe(j, x)); if (!sx) break; entro = sx;
             const q = (a.suplentes || []).concat(a.entraron || []).find((y) => (sx.num && y.num === sx.num) || mismo(y.nombre, sx.nombre)) || {};
             j = { num: sx.num || q.num || "", nombre: (/^N\.º/.test(sx.nombre) && q.nombre) || sx.nombre || q.nombre || "" }; }
-          const mios = evs.filter((x) => x.tipo !== "cambio" && ((x.num && x.num === j.num) || mismo(x.nombre, j.nombre) || (ult(x.nombre) && ult(x.nombre) === ult(j.nombre)) || (/^N\.º\s*(\d+)/.test(x.nombre) && x.nombre.replace(/\D/g, "") === j.num)));
+          const mios = evs.filter((x) => x.tipo !== "cambio" && esDeJ(x, j, a.titulares.concat(a.suplentes || [], a.entraron || [])));
           const goles = mios.filter((x) => x.tipo === "gol"), tarj = mios.filter((x) => x.tipo === "amarilla" || x.tipo === "roja");
           const minSale = entro ? entro.min : j.salio ? j.min : "";   // ⇄ con el minuto en que entró
           const cc = colLado[lado];
@@ -541,7 +563,7 @@
       const a = p.alin.find((x) => x.id === String(e.id)); if (!a) return `<div><h4>${esc(e.nombre)}</h4><div class="mas">Sin alineación</div></div>`;
       const evs = p.inc.filter((x) => p.manual ? x.lado === lado : String(x.equipo) === String(e.id));
       const usados = new Set();
-      const de = (j) => evs.filter((x, k) => { const ok = x.tipo !== "cambio" && (mismo(x.nombre, j.nombre) || (ult(x.nombre) && ult(x.nombre) === ult(j.nombre)) || (/^N\.º\s*(\d+)/.test(x.nombre) && x.nombre.replace(/\D/g, "") === j.num)); if (ok) usados.add(k); return ok; });
+      const de = (j) => evs.filter((x, k) => { const ok = x.tipo !== "cambio" && esDeJ(x, j, a.titulares.concat(a.suplentes || [], a.entraron || [])); if (ok) usados.add(k); return ok; });
       const tag = (x) => `<span class="ev">${x.tipo === "gol" ? '<i class="g">GOL</i>' : x.tipo === "amarilla" ? '<i class="am"></i>' : '<i class="ro"></i>'}${esc(String(x.min || "").replace(/'$/, ""))}'</span>`;
       const filas = a.titulares.map((j) => `<li class="${j.salio ? "salio" : ""}"><b>${esc(j.num)}</b><span class="nm">${esc(j.nombre)}</span>${de(j).map(tag).join("")}${j.salio ? `<span class="ev"><i class="sa">↓</i>${esc(String(j.min || "").replace(/'$/, ""))}'</span>` : ""}</li>`).join("");
       const sueltos = evs.filter((x, k) => !usados.has(k) && x.tipo !== "cambio").map((x) => `${esc(x.min)} ${x.tipo === "gol" ? "gol" : x.tipo} ${esc(x.nombre)}`);
@@ -601,6 +623,9 @@
     return cand.sort((a, b) => dist(a) - dist(b))[0] || null;
   }
 
+  const relojTxt = (ini) => { const t = Math.max(0, Math.floor((Date.now() - ini) / 1000)); return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); };
+  let relojVivo = null;   // el reloj de pantalla se actualiza cada segundo (los elementos .rv)
+  setInterval(() => { if (!relojVivo) return; const t = relojTxt(relojVivo); document.querySelectorAll(".rv").forEach((el) => { if (el.textContent !== t) el.textContent = t; }); }, 1000);
   // Carga a mano (Copa AUF, o si ESPN no tiene el partido)
   function manual() {
     const estado = sinT(hv("estado"));
@@ -608,23 +633,24 @@
     if (/fin|termin/.test(estado)) est = "post";
     else if (/previa|no empez/.test(estado) || !estado) est = hv("goles_local") === "" && hv("goles_visitante") === "" ? "pre" : "in";
     if (/2/.test(estado)) per = 2;
+    let relojIni = null;
     if (!min && est === "in") {
-      const m = hv("inicio_tiempo").match(/(\d{1,2})[:.h](\d{2})/);
+      const m = hv("inicio_tiempo").match(/(\d{1,2})[:.h](\d{2})(?:[:.](\d{2}))?/);
       if (/entre|^et$/.test(estado)) min = "Entretiempo";
       else if (m) {
-        const ini = new Date(); ini.setHours(+m[1], +m[2], 0, 0);
-        let x = Math.max(1, Math.floor((Date.now() - ini) / 60000) + 1);
-        const base = per === 2 ? 90 : 45, m2 = x + (per === 2 ? 45 : 0);   // pasado el 45 (o el 90), descuento: 45+1', 90+2'
-        min = m2 > base ? base + "+" + (m2 - base) + "'" : m2 + "'";
+        // reloj corrido con segundos: el 1.er tiempo arranca en 00:00 y el 2.º en 45:00 (sigue corriendo en el descuento: 46:12…)
+        const ini = new Date(); ini.setHours(+m[1], +m[2], +(m[3] || 0), 0); if (ini - Date.now() > 43200000) ini.setDate(ini.getDate() - 1);
+        relojIni = ini.getTime() - (per === 2 ? 2700000 : 0);
+        min = relojTxt(relojIni);
       }
     }
     const eq = (n, g, lado) => ({ id: lado, nombre: n, largo: n, goles: g === "" ? null : +g, escudo: T.escudo(null, [n], "") });   // id L / V: así cada alineación encuentra su equipo
     const inc = hv("incidencias").split(/[;\n]/).map((s) => s.trim()).filter(Boolean).map((s) => {
       const m = s.match(/^([LV])\s*(\d+(?:\+\d+)?)'?\s*(.*)$/i); if (!m) return null;
-      const roja = /\broja\b/i.test(m[3]);
-      return { lado: m[1].toUpperCase(), min: m[2] + "'", tipo: roja ? "roja" : "gol", nombre: m[3].replace(/\b(roja|gol)\b/ig, "").trim() };
+      const roja = /\broja\b/i.test(m[3]), nm = m[3].match(/^#(\d{1,2})\s*/);   // "L 23 #10 Nombre": con número, el gol es de ese jugador
+      return { lado: m[1].toUpperCase(), min: m[2] + "'", tipo: roja ? "roja" : "gol", num: nm ? nm[1] : "", nombre: m[3].replace(/^#\d{1,2}\s*/, "").replace(/\b(roja|gol)\b/ig, "").trim() || (nm ? "N.º " + nm[1] : "") };
     }).filter(Boolean);
-    return { manual: true, liga: "manual", estado: est, reloj: min || "", periodo: per, fase: "", estadio: hv("estadio"),
+    return { manual: true, liga: "manual", estado: est, reloj: min || "", relojIni, periodo: per, fase: "", estadio: hv("estadio"),
       torneo: hv("torneo") || (/auf/.test(sinT(hv("competencia"))) ? "Copa AUF Uruguay" : ""), faseTxt: hv("fase"),   // manual: la liga que se escriba en el panel
       l: eq(hv("local"), hv("goles_local"), "L"), v: eq(hv("visitante"), hv("goles_visitante"), "V"), inc, fecha: new Date().toISOString() };
   }
@@ -831,7 +857,7 @@
     const html = `<div class="estadio ce" style="left:${x0}px;top:118px;width:${ancho}px;height:60px"><span>${esc(p.estadio)}</span><span>${esc(tiempoTxt(p))}</span></div>` +
       `<div class="marcador${tres && conPanel ? " medio" : conPanel || tres ? "" : " ancho"}" style="left:${x0}px;top:194px;width:${ancho}px;height:440px">` +
         `<div class="eq">${img(p.l.escudo)}<b>${esc(p.l.nombre)}</b></div>` +
-        `<div class="res"><div class="min${mc}">${esc(m)}</div>${goles}${serie}${pen}</div>` +
+        `<div class="res"><div class="min${mc}${p.relojIni && m === p.reloj ? " rv" : ""}">${esc(m)}</div>${goles}${serie}${pen}</div>` +
         `<div class="eq">${img(p.v.escudo)}<b>${esc(p.v.nombre)}</b></div></div>` +
       `<div class="incid${tres && conPanel ? " tres" : muchas ? " chico" : ""}" style="left:${x0}px;top:650px;width:${ancho}px;height:264px"><div class="col"><ul>${incHTML(p, "L")}</ul></div><div class="col"><ul class="der">${incHTML(p, "V")}</ul></div></div>`;
     if (html !== ultimo) { elPartido.innerHTML = html; ultimo = html; moverIncid(); }
@@ -905,7 +931,8 @@
   function equipo3(p, e, lado) {
     const a = p.alin.find((x) => x.id === String(e.id)); if (!a) return null;
     const evs = p.inc.filter((x) => p.manual ? x.lado === lado : String(x.equipo) === String(e.id));
-    const deJ = (j) => evs.filter((x) => x.tipo !== "cambio" && ((x.num && x.num === j.num) || mismo(x.nombre, j.nombre) || (ultN(x.nombre).length > 3 && ultN(x.nombre) === ultN(j.nombre)) || (/^N\.º\s*(\d+)/.test(x.nombre) && x.nombre.replace(/\D/g, "") === j.num)));
+    const todosJ = a.titulares.concat(a.suplentes || [], a.entraron || []);
+    const deJ = (j) => evs.filter((x) => x.tipo !== "cambio" && esDeJ(x, j, todosJ));
     const saleDe = (q, x, usado) => x.tipo === "cambio" && !usado.includes(x) && ((x.saleNum && q.num && x.saleNum === q.num) || (!x.saleNum && x.sale && (mismo(x.sale, q.nombre) || (ultN(x.sale).length > 3 && ultN(x.sale) === ultN(q.nombre)))));
     const banco = (a.suplentes || []).concat(a.entraron || []);
     const once = a.titulares.slice(0, 11).map((t) => {
@@ -917,7 +944,11 @@
       return { tit: t, ahora: j, salidas, ent: usado.length ? usado[usado.length - 1].min : (t.salio ? t.min : ""), ev, evT };
     });
     const entraron = new Set(); once.forEach((o) => o.salidas.length && entraron.add(sinT(o.ahora.num + " " + o.ahora.nombre)));
-    const sups = (a.suplentes || []).map((t) => { const o = once.find((z) => z.salidas.length && ((t.num && z.ahora.num === t.num) || mismo(z.ahora.nombre, t.nombre))); return { t, entro: o ? o.ent : "" }; });
+    // posición: el titular, la de su línea en la formación; el que entró, la del plantel (si no está, la del lugar que ocupa)
+    const filasF = (() => { let r = String(a.formacion || "").split(/[-–]/).map(Number).filter((x) => x > 0); const n = once.length; if (r.reduce((x, y) => x + y, 0) !== n - 1) r = n === 11 ? [4, 4, 2] : [Math.max(0, n - 1)]; return [1].concat(r); })();
+    let k = 0; filasF.forEach((cant, fi) => { for (let c = 0; c < cant && k < once.length; c++, k++) { const o = once[k], slot = posFila(fi, filasF.length);
+      o.pos = o.salidas.length ? posPlantel(e, o.ahora) || slot : slot; } });
+    const sups = (a.suplentes || []).map((t) => { const o = once.find((z) => z.salidas.length && ((t.num && z.ahora.num === t.num) || mismo(z.ahora.nombre, t.nombre))); return { t, entro: o ? o.ent : "", pos: posPlantel(e, t) }; });
     return { a, once, sups, forma: a.formacion, evs };
   }
   const iconos3 = (ev, entro) => {
@@ -978,13 +1009,13 @@
   function lista3(q, cc) {
     if (cc && /^#F{6}$/i.test(cc.f)) cc = { f: cc.f, t: cc.t, borde: true };
     const fila = (o) => { const j = o.ahora, s = o.salidas[0];
-      return `<li class="${s ? "camb" : ""}"><b${cc ? ` style="background:${cc.f};color:${cc.t}${cc.borde ? `;box-shadow:inset 0 0 0 2px ${cc.t}` : ""}"` : ""}>${esc(j.num || "")}</b><span class="nm">${esc(j.nombre)}</span>${evTxt(o.ev)}${s ? `<span class="por">⇄ ${esc(s.min)} · ${esc(s.num ? s.num + " " : "")}${esc(apellido(s.nombre))}</span>` : ""}</li>`; };
+      return `<li class="${s ? "camb" : ""}"><b${cc ? ` style="background:${cc.f};color:${cc.t}${cc.borde ? `;box-shadow:inset 0 0 0 2px ${cc.t}` : ""}"` : ""}>${esc(j.num || "")}</b><i class="pos">${esc(o.pos || "")}</i><span class="nm">${esc(j.nombre)}</span>${evTxt(o.ev)}${s ? `<span class="por">⇄ ${esc(s.min)} · ${esc(s.num ? s.num + " " : "")}${esc(apellido(s.nombre))}</span>` : ""}</li>`; };
     return `<div class="c3-lista"><h5>Titulares${q.forma ? ` <span>${esc(q.forma)}</span>` : ""}</h5><div class="ol-caja"><ol>${q.once.map(fila).join("")}</ol></div></div>`;
   }
   function suplentes3(q, cc) {
     if (cc && /^#F{6}$/i.test(cc.f)) cc = { f: cc.t, t: cc.f };
     if (!q.sups.length) return `<div class="c3-lista"><h5>Suplentes</h5><div class="c3-vacio">Suplentes a confirmar</div></div>`;
-    return `<div class="c3-lista"><h5>Suplentes</h5><div class="ol-caja"><ol>${q.sups.map((s) => `<li class="${s.entro ? "entro" : ""}"><b${cc ? ` style="background:${cc.f};color:${cc.t}"` : ""}>${esc(s.t.num || "")}</b><span class="nm">${esc(s.t.nombre)}</span>${s.entro ? `<span class="ent">▲ ${esc(s.entro)}</span>` : ""}</li>`).join("")}</ol></div></div>`;
+    return `<div class="c3-lista"><h5>Suplentes</h5><div class="ol-caja"><ol>${q.sups.map((s) => `<li class="${s.entro ? "entro" : ""}"><b${cc ? ` style="background:${cc.f};color:${cc.t}"` : ""}>${esc(s.t.num || "")}</b><i class="pos">${esc(s.pos || "")}</i><span class="nm">${esc(s.t.nombre)}</span>${s.entro ? `<span class="ent">▲ ${esc(s.entro)}</span>` : ""}</li>`).join("")}</ol></div></div>`;
   }
   const apellido = (n) => { const w = String(n || "").trim().split(/\s+/); return w.length < 2 ? w[0] || "" : w.slice(1).join(" "); };
   const evTxt = (ev) => { const g = ev.filter((x) => x.tipo === "gol").length; return ev.length ? `<span class="evs">${g ? `<i class="bal"></i>${g > 1 ? `<small>×${g}</small>` : ""}` : ""}${ev.filter((x) => x.tipo === "amarilla" || x.tipo === "roja").map((x) => `<i class="${x.tipo === "roja" ? "ro" : "am"}"></i>`).join("")}</span>` : ""; };
@@ -1044,7 +1075,7 @@
     const goles = p.estado === "pre" || p.l.goles == null ? `<div class="goles previa">vs</div>` : `<div class="goles">${p.l.goles}<i></i>${p.v.goles}</div>`;
     const yM = G3.Y + 60 + G3.GAP, hM = conSuc ? (sec3.length ? Math.min(conMod ? 250 : 300, h - 60 - 2 * G3.GAP - 96) : conMod ? 262 : Math.min(330, h - 60 - G3.GAP - 150)) : h - 60 - G3.GAP, yS = yM + hM + G3.GAP, hS = abajo - yS;
     const html = `<div class="estadio ce c3-est" style="left:${G3.CX}px;top:${G3.Y}px;width:${G3.CCW}px;height:60px"><span class="ajusta">${esc(p.estadio)}</span><span>${esc(tiempoTxt(p))}</span></div>` +
-      `<div class="marcador medio c3-marc" style="left:${G3.CX}px;top:${yM}px;width:${G3.CCW}px;height:${hM}px"><div class="eq">${img(p.l.escudo)}<b>${esc(p.l.nombre)}</b></div><div class="res"><div class="min${mc}">${esc(m)}</div>${goles}${serie}${pen}</div><div class="eq">${img(p.v.escudo)}<b>${esc(p.v.nombre)}</b></div></div>` +
+      `<div class="marcador medio c3-marc" style="left:${G3.CX}px;top:${yM}px;width:${G3.CCW}px;height:${hM}px"><div class="eq">${img(p.l.escudo)}<b>${esc(p.l.nombre)}</b></div><div class="res"><div class="min${mc}${p.relojIni && m === p.reloj ? " rv" : ""}">${esc(m)}</div>${goles}${serie}${pen}</div><div class="eq">${img(p.v.escudo)}<b>${esc(p.v.nombre)}</b></div></div>` +
       (conSuc ? `<div class="incid tres c3-inc" style="left:${G3.CX}px;top:${yS}px;width:${G3.CCW}px;height:${hS}px"><div class="col"><ul>${incHTML(p, "L")}</ul></div><div class="col"><ul class="der">${incHTML(p, "V")}</ul></div></div>` : "");
     if (html !== ult3.C) { let c = document.getElementById("c3C"); if (!c) { c = T.el("div"); c.id = "c3C"; document.getElementById("v3").appendChild(c); } c.innerHTML = html; ult3.C = html;
       ajustar(c.querySelector(".c3-est .ajusta"), 18); moverIncid(); }
@@ -1193,7 +1224,8 @@
         if (!p) dibujarEspera();
         else {
           if (p.liga === URU) try { const d = await standings(URU, null, null, 600); torneoActual = ((d.children || [])[0] || {}).name || ""; torneoActual = torneoActual.replace(/\s+\d{4}$/, ""); } catch (e) {}
-          if (!T.demo) { try { sumarExtras(p, await extras(p)); } catch (e) { console.warn("extras:", e.message); } }
+          relojVivo = (p && p.relojIni) || null;
+          if (!T.demo) { await cargarPlanteles(); try { sumarExtras(p, await extras(p)); } catch (e) { console.warn("extras:", e.message); } }
           try { est365 = T.demo ? null : await estadisticas365(p); } catch (e) { est365 = null; }
           // partidos secundarios elegidos en el panel ("cant_partidos" 2 o 3; "sec1" y "sec2" = "liga|id")
           const cantP = Math.min(3, Math.max(1, +hv("cant_partidos") || 1)), claves = ["sec1", "sec2"].slice(0, cantP - 1).map(hv).filter((k) => k && k.split("|")[1] !== String(p.id));
