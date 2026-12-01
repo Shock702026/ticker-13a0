@@ -228,6 +228,9 @@
   .c3-lista li { display:flex; align-items:center; gap:10px; font:700 23px/1.1 var(--grotesca); color:var(--azul); min-width:0; border-bottom:2px solid #eeecf3; padding-bottom:3px; }
   .c3-lista li:last-child { border-bottom:0; }
   .c3-lista li b { flex:none; width:38px; height:30px; display:flex; align-items:center; justify-content:center; background:var(--azul); color:#fff; font-weight:900; font-size:19px; }
+  .c3-dt { flex:none; display:flex; align-items:center; gap:10px; margin-top:8px; padding-top:8px; border-top:3px solid var(--azul); font:800 21px/1.1 var(--grotesca); color:var(--azul); }
+  .c3-dt b { background:var(--azul); color:#fff; font-size:15px; padding:5px 8px; letter-spacing:.06em; } .c3-dt span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .c3-dt.cancha { position:absolute; left:14px; bottom:14px; margin:0; padding:0; border:0; color:#fff; font-size:17px; max-width:60%; } .c3-dt.cancha b { background:rgba(0,0,0,.45); font-size:12px; }
   .c3-lista li .pos { flex:none; width:40px; font:800 14px/1 var(--grotesca); letter-spacing:.04em; color:var(--gris); }
   .c3-lista li .nm { flex:1; min-width:0; white-space:nowrap; overflow:hidden; }
   .c3-lista li .evs { flex:none; display:inline-flex; align-items:center; gap:4px; } .c3-lista li .evs small { font:800 13px var(--grotesca); }
@@ -480,7 +483,8 @@
       const sup = supT.split(",").map((j) => j.trim()).filter(Boolean).map((j) => { const q = j.match(/^(\d{1,2})\.?\s*(.*)$/); return q ? { num: q[1], nombre: q[2] || pl[q[1]] || "" } : { num: numDe(j), nombre: j }; });
       if (deESPN) { const igualJ = (a, b) => (a.num && b.num && a.num === b.num) || mismo(a.nombre, b.nombre);
         tit.forEach((j) => { const e = deESPN.titulares.find((y) => igualJ(y, j)); if (e && e.salio) { j.salio = true; j.min = e.min; } }); }
-      if (tit.length) p.alin.push({ id, manual: true, formacion: (m[2] || "").trim() || (deESPN ? deESPN.formacion : ""), titulares: tit.slice(0, 11), entraron: deESPN ? deESPN.entraron : [], suplentes: sup, fuente: (partes.find((x) => !/^suplentes\s*:/i.test(x)) || "").trim() });
+      const dt = (partes.find((x) => /^dt\s*:/i.test(x)) || "").replace(/^dt\s*:\s*/i, "").trim();   // «| DT: Diego Aguirre»
+      if (tit.length) p.alin.push({ id, manual: true, formacion: (m[2] || "").trim() || (deESPN ? deESPN.formacion : ""), titulares: tit.slice(0, 11), entraron: deESPN ? deESPN.entraron : [], suplentes: sup, dt, fuente: (partes.find((x) => !/^(suplentes|dt)\s*:/i.test(x)) || "").trim() });
       else if (deESPN) p.alin.push(deESPN);
     });
     // jerarquía para pasar un número a nombre: la alineación cargada (placa del club > Flashscore) manda sobre Transfermarkt y ESPN
@@ -949,7 +953,7 @@
     let k = 0; filasF.forEach((cant, fi) => { for (let c = 0; c < cant && k < once.length; c++, k++) { const o = once[k], slot = posFila(fi, filasF.length);
       o.pos = o.salidas.length ? posPlantel(e, o.ahora) || slot : slot; } });
     const sups = (a.suplentes || []).map((t) => { const o = once.find((z) => z.salidas.length && ((t.num && z.ahora.num === t.num) || mismo(z.ahora.nombre, t.nombre))); return { t, entro: o ? o.ent : "", pos: posPlantel(e, t) }; });
-    return { a, once, sups, forma: a.formacion, evs };
+    return { a, once, sups, forma: a.formacion, evs, dt: a.dt || "" };
   }
   const iconos3 = (ev, entro) => {
     const g = ev.filter((x) => x.tipo === "gol").length, tj = ev.filter((x) => x.tipo === "amarilla" || x.tipo === "roja");
@@ -968,6 +972,7 @@
       for (let c = 0; c < cant && k < q.once.length; c++, k++) { const o = q.once[k], j = o.ahora, xx = w * ((cant - 1 - c) + 1) / (cant + 1), nom = enCancha3(j.nombre);
         const an = Math.floor(Math.min(132, w / cant - 6));   // cada nombre, del ancho que le toca en su línea
         html += `<div class="jug${o.salidas.length ? " entro" : ""}" style="left:${xx}px;top:${cy - 20}px;width:${an}px;margin-left:-${an / 2}px;--an:${an}px"><div class="cir"${cc ? ` style="background:${cc.f};color:${cc.t}"` : ""}>${esc(j.num || "")}${iconos3(o.ev, o.salidas.length ? o.ent : "")}</div>${nom ? `<div class="nom">${esc(nom)}</div>` : ""}</div>`; } });
+    if (q.dt) html += `<div class="c3-dt cancha"><b>DT</b><span>${esc(q.dt)}</span></div>`;
     return `<div class="c3-cancha lc" style="width:${w}px;height:${h}px">${html}</div>`;
   }
   // ---- estadísticas en vivo (365Scores): posesión, remates, córners, faltas, tarjetas… cada columna con los números de su equipo y una barra contra el rival ----
@@ -1010,13 +1015,14 @@
     if (cc && /^#F{6}$/i.test(cc.f)) cc = { f: cc.f, t: cc.t, borde: true };
     const fila = (o) => { const j = o.ahora, s = o.salidas[0];
       return `<li class="${s ? "camb" : ""}"><b${cc ? ` style="background:${cc.f};color:${cc.t}${cc.borde ? `;box-shadow:inset 0 0 0 2px ${cc.t}` : ""}"` : ""}>${esc(j.num || "")}</b><i class="pos">${esc(o.pos || "")}</i><span class="nm">${esc(j.nombre)}</span>${evTxt(o.ev)}${s ? `<span class="por">⇄ ${esc(s.min)} · ${esc(s.num ? s.num + " " : "")}${esc(apellido(s.nombre))}</span>` : ""}</li>`; };
-    return `<div class="c3-lista"><h5>Titulares${q.forma ? ` <span>${esc(q.forma)}</span>` : ""}</h5><div class="ol-caja"><ol>${q.once.map(fila).join("")}</ol></div></div>`;
+    return `<div class="c3-lista"><h5>Titulares${q.forma ? ` <span>${esc(q.forma)}</span>` : ""}</h5><div class="ol-caja"><ol>${q.once.map(fila).join("")}</ol></div>${dt3(q)}</div>`;
   }
   function suplentes3(q, cc) {
     if (cc && /^#F{6}$/i.test(cc.f)) cc = { f: cc.t, t: cc.f };
     if (!q.sups.length) return `<div class="c3-lista"><h5>Suplentes</h5><div class="c3-vacio">Suplentes a confirmar</div></div>`;
-    return `<div class="c3-lista"><h5>Suplentes</h5><div class="ol-caja"><ol>${q.sups.map((s) => `<li class="${s.entro ? "entro" : ""}"><b${cc ? ` style="background:${cc.f};color:${cc.t}"` : ""}>${esc(s.t.num || "")}</b><i class="pos">${esc(s.pos || "")}</i><span class="nm">${esc(s.t.nombre)}</span>${s.entro ? `<span class="ent">▲ ${esc(s.entro)}</span>` : ""}</li>`).join("")}</ol></div></div>`;
+    return `<div class="c3-lista"><h5>Suplentes</h5><div class="ol-caja"><ol>${q.sups.map((s) => `<li class="${s.entro ? "entro" : ""}"><b${cc ? ` style="background:${cc.f};color:${cc.t}"` : ""}>${esc(s.t.num || "")}</b><i class="pos">${esc(s.pos || "")}</i><span class="nm">${esc(s.t.nombre)}</span>${s.entro ? `<span class="ent">▲ ${esc(s.entro)}</span>` : ""}</li>`).join("")}</ol></div>${dt3(q)}</div>`;
   }
+  const dt3 = (q) => q && q.dt ? `<div class="c3-dt"><b>DT</b><span>${esc(q.dt)}</span></div>` : "";   // el entrenador, abajo de la lista
   const apellido = (n) => { const w = String(n || "").trim().split(/\s+/); return w.length < 2 ? w[0] || "" : w.slice(1).join(" "); };
   const evTxt = (ev) => { const g = ev.filter((x) => x.tipo === "gol").length; return ev.length ? `<span class="evs">${g ? `<i class="bal"></i>${g > 1 ? `<small>×${g}</small>` : ""}` : ""}${ev.filter((x) => x.tipo === "amarilla" || x.tipo === "roja").map((x) => `<i class="${x.tipo === "roja" ? "ro" : "am"}"></i>`).join("")}</span>` : ""; };
   // qué vista le toca a cada equipo: la del panel (fija) o la de la rotación
@@ -1034,7 +1040,7 @@
     const v = vistaDe(q, lado), cuerpo = h - G3.CAB;
     const cab = `<div class="c3-cab"${cc ? ` style="background:${cc.f};color:${cc.t}"` : ""}>${img(e.escudo)}<b class="ajusta">${esc(e.nombre)}</b>${q && q.forma ? `<span>${esc(q.forma)}</span>` : ""}</div>`;
     const cuerpoH = v === "confirmar" ? `<div class="c3-conf">${img(e.escudo)}<b>Alineación a confirmar</b></div>` : v === "stats" ? stats3(lado, cc) : v === "cancha" ? cancha3(q, G3.CW, cuerpo, cc) : v === "lista" ? lista3(q, cc) : suplentes3(q, cc);
-    return { clave: v + "|" + (v === "stats" ? JSON.stringify(est365 && est365[lado]) : "") + JSON.stringify(q && q.once.map((o) => [o.ahora.num, o.ahora.nombre, o.ev.length, o.ent])) + JSON.stringify(q && q.sups.map((s) => s.entro)) + (cc ? cc.f : "") + e.nombre + h,
+    return { clave: v + "|" + (v === "stats" ? JSON.stringify(est365 && est365[lado]) : "") + JSON.stringify(q && q.once.map((o) => [o.ahora.num, o.ahora.nombre, o.ev.length, o.ent])) + JSON.stringify(q && q.sups.map((s) => s.entro)) + (cc ? cc.f : "") + e.nombre + h + (q ? q.dt : ""),
       html: `<div class="c3-col" style="left:${x}px;top:${G3.Y}px;width:${G3.CW}px;height:${h}px">${cab}<div class="c3-cuerpo" style="height:${cuerpo}px"><div class="c3-vista entra">${cuerpoH}</div></div></div>` };
   }
   function pintarCol(id, r) {
