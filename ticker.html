@@ -1163,6 +1163,26 @@
   }
 
   // Bloques del día: cada uno devuelve la lista de piezas (vacía = se saltea)
+  // una copa internacional: sus partidos y, en fase de grupos o de liga, la tabla (solo grupos con uruguayos)
+  function bloqueCopa(l) {
+    const out = [];
+      const ps = partidosDe(l, "copa");
+      out.push(...piezasPartidos(l, NOMBRES[l], logoLiga(l), ps, textoSerie));
+      if (!ps.length || ps.some((p) => p.serie)) return out;      // eliminación directa: sin tabla
+      if (/^conmebol\./.test(l) && !enVentanaGrupos(l)) return out;   // Libertadores y Sudamericana: los grupos solo desde 7 días antes del comienzo hasta 7 días después del último partido de grupos
+      const gs = (tablas[l] || {}).grupos || [];
+      const vivos = enVivoDe([l]);
+      const conUru = (f) => esClubUruguayo(f.id) || !!uruDeEquipo(f.id);
+      gs.forEach((g) => {
+        let t = tablaEnVivo(g.filas, vivos);
+        if (gs.length === 1 && t.length > 12) t = t.filter((f) => f.pos <= (CT.copasMostrar || 8) || conUru(f));   // fase de liga
+        else if (!t.some(conUru)) return;                                                                         // grupos: solo los que tienen uruguayos
+        out.push(cartel(NOMBRES[l] + (gs.length > 1 ? " · " + (zonaEsp[g.nombre] || g.nombre).replace("Group", "Grupo") : ""), "Posiciones", logoLiga(l)));
+        out.push(...filas(t, { uru: true, zona: (f) => (gs.length === 1 ? (f.pos <= 8 ? "copa" : f.pos <= 24 ? "copa2" : "") : (f.pos <= 2 ? "copa" : "")) }));
+      });
+
+    return out;
+  }
   const BLOQUES = {
     "uru-vivo": () => piezasPartidos("uru.1", NOMBRES["uru.1"] + " · En vivo", logoLiga("uru.1"), partidosDe("uru.1", "vivo")),
     "uru-jugados": () => piezasPartidos("uru.1", NOMBRES["uru.1"] + " · Resultados", logoLiga("uru.1"), partidosDe("uru.1", "jugados")),
@@ -1232,26 +1252,13 @@
       Object.keys(manuales).forEach((n) => { if (n !== segundaNombre()) out.push(...piezasPartidos("M:" + n, n, manuales[n].logo, manuales[n].partidos)); });
       return out;
     },
-    "copas": () => {
-      const out = [];
-      COPAS.forEach((l) => {
-        const ps = partidosDe(l, "copa");
-        out.push(...piezasPartidos(l, NOMBRES[l], logoLiga(l), ps, textoSerie));
-        if (!ps.length || ps.some((p) => p.serie)) return;      // eliminación directa: sin tabla
-        if (/^conmebol\./.test(l) && !enVentanaGrupos(l)) return;   // Libertadores y Sudamericana: los grupos solo desde 7 días antes del comienzo hasta 7 días después del último partido de grupos
-        const gs = (tablas[l] || {}).grupos || [];
-        const vivos = enVivoDe([l]);
-        const conUru = (f) => esClubUruguayo(f.id) || !!uruDeEquipo(f.id);
-        gs.forEach((g) => {
-          let t = tablaEnVivo(g.filas, vivos);
-          if (gs.length === 1 && t.length > 12) t = t.filter((f) => f.pos <= (CT.copasMostrar || 8) || conUru(f));   // fase de liga
-          else if (!t.some(conUru)) return;                                                                         // grupos: solo los que tienen uruguayos
-          out.push(cartel(NOMBRES[l] + (gs.length > 1 ? " · " + (zonaEsp[g.nombre] || g.nombre).replace("Group", "Grupo") : ""), "Posiciones", logoLiga(l)));
-          out.push(...filas(t, { uru: true, zona: (f) => (gs.length === 1 ? (f.pos <= 8 ? "copa" : f.pos <= 24 ? "copa2" : "") : (f.pos <= 2 ? "copa" : "")) }));
-        });
-      });
-      return out;
-    },
+    "copas": () => COPAS.flatMap((l) => bloqueCopa(l)),
+    // cada copa por separado, para elegirla sola en el programa del día
+    "libertadores": () => bloqueCopa("conmebol.libertadores"),
+    "sudamericana": () => bloqueCopa("conmebol.sudamericana"),
+    "champions": () => bloqueCopa("uefa.champions"),
+    "europa-league": () => bloqueCopa("uefa.europa"),
+    "conference": () => bloqueCopa("uefa.europa.conf"),
     "arg-vivo": () => piezasPartidos("arg.1", NOMBRES["arg.1"] + " · En vivo", logoLiga("arg.1"), partidosDe("arg.1", "vivo")),
     "arg-jugados": () => piezasPartidos("arg.1", NOMBRES["arg.1"] + " · Resultados", logoLiga("arg.1"), partidosDe("arg.1", "jugados")),
     "arg-fixture": () => piezasPartidos("arg.1", NOMBRES["arg.1"] + " · Próxima fecha", logoLiga("arg.1"), partidosDe("arg.1", "fixture").filter((p) => p.estado === "pre")),
@@ -1551,7 +1558,7 @@
     "uru-vivo": "Fútbol uruguayo · en vivo", "uru-jugados": "Fútbol uruguayo · resultados", "uru-fecha": "Fútbol uruguayo · la fecha",
     "uru-fixture": "Fútbol uruguayo · próxima fecha", "uru-tablas": "Fútbol uruguayo · tablas", "exterior": "Uruguayos en el exterior",
     "segunda-resultados": "Segunda División · resultados", "segunda-fixture": "Segunda División · fixture", "segunda-tabla": "Segunda División · tabla anual",
-    "planilla": "Otras competencias (planilla)", "copas": "Copas internacionales", "arg-vivo": "Argentina · en vivo",
+    "planilla": "Otras competencias (planilla)", "copas": "Copas internacionales", "libertadores": "Copa Libertadores", "sudamericana": "Copa Sudamericana", "champions": "Champions League", "europa-league": "Europa League", "conference": "Conference League", "arg-vivo": "Argentina · en vivo",
     "arg-jugados": "Argentina · resultados", "arg-fixture": "Argentina · próxima fecha", "arg-tabla": "Argentina · tablas",
     "bra-resultados": "Brasil · resultados", "bra-fixture": "Brasil · próxima fecha", "bra-tabla": "Brasil · tabla",
     "europa-resultados": "Europa · resultados y tablas", "europa-fixture": "Europa · próxima fecha y tablas",
