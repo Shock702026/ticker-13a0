@@ -246,11 +246,11 @@
   .c3-lista li.entro { color:#1a7a3e; } .c3-lista li .ent { flex:none; font:800 17px var(--grotesca); color:#1a9a4a; }
   .c3-vacio { margin:auto; font:800 26px/1.3 var(--slab); color:var(--gris); text-align:center; }
   .c3-conf { position:absolute; inset:0; background:var(--blanco); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px; text-align:center; padding:20px; }
-  .c3-conf img { width:150px; height:150px; object-fit:contain; } .c3-conf b { font:800 28px/1.2 var(--slab); color:var(--gris); }
+  .c3-conf img { width:min(340px, 80%); height:min(340px, 80%); object-fit:contain; }   /* sin alineación: solo el escudo, grande */
   .c3-est { justify-content:space-between; } .c3-est span:first-child { flex:1; min-width:0; overflow:hidden; text-overflow:clip; white-space:nowrap; }
   .ajusta.desliza { text-overflow:clip !important; } .ajusta .dz { display:inline-block; white-space:nowrap; }
-  .c3-marc .eq b { font-size:28px; }
-  #v3.con-mod .c3-marc .eq img { width:104px; height:104px; } #v3.con-mod .c3-marc .eq { gap:10px; } #v3.con-mod .c3-marc .res .goles { font-size:120px; } #v3.con-mod .c3-marc .res .min { font-size:32px; padding:10px 18px; } #v3.con-mod .c3-marc .res { gap:8px; }
+  .c3-marc .eq b { font-size:28px; } .marcador.medio.c3-marc .eq img { width:160px; height:160px; }
+  #v3.con-mod .c3-marc .eq img { width:124px; height:124px; } #v3.con-mod .c3-marc .eq { gap:10px; } #v3.con-mod .c3-marc .res .goles { font-size:120px; } #v3.con-mod .c3-marc .res .min { font-size:32px; padding:10px 18px; } #v3.con-mod .c3-marc .res { gap:8px; }
   .c3-inc { padding:16px 22px; } .c3-inc li { font-size:19px; }
   #m3 { position:absolute; display:flex; background:var(--blanco); overflow:hidden; }
   .m3-cab { flex:none; width:200px; display:flex; flex-direction:column; justify-content:space-between; padding:18px 18px 16px; color:#fff; }
@@ -467,6 +467,10 @@
       if (!ya) p.inc.push(tipo === "cambio" ? { min: m[3] + "'", equipo: String(eq.id || ""), lado, tipo, nombre, num: m[5] || "", sale: pl[m[2]] || ("N.º " + m[2]), saleNum: m[2] }
         : { min: m[3] + "'", equipo: String(eq.id || ""), lado, tipo, nombre, num: m[2] });
     });
+    // goles corregidos en el panel (partido_vivo → goles_editados): «minuto|nombre => minuto|nombre»
+    const kG = (mi, no) => sinT(String(mi || "").replace(/['\s]/g, "")) + "|" + sinT(no || "");
+    const ED = {}; hv("goles_editados").split(/\n|;;/).forEach((l) => { const q = l.split("=>"); if (q.length !== 2) return; const [m0, n0] = q[0].split("|"), [m1, n1] = q[1].split("|"); ED[kG(m0, n0)] = { min: (m1 || "").trim(), nombre: (n1 || "").trim() }; });
+    p.inc.forEach((i) => { if (i.tipo !== "gol") return; const e = ED[kG(i.min, i.nombre)]; if (!e) return; if (e.min) i.min = e.min.replace(/'?$/, "'"); if (e.nombre) i.nombre = e.nombre; });
     p.inc.sort((a, b) => minNum(a.min) - minNum(b.min));
     p.alin = x.alin;
     // alineación de la planilla (la trae el robot de Ovación / Referí / futbol.uy, o se escribe a mano):
@@ -1036,7 +1040,7 @@
   function vistaDe(q, lado) {
     const fija = sinT(hv(lado === "L" ? "vista_l" : "vista_v") || "auto");
     if (fija === "stats" && est365) return "stats";
-    if (!q) return est365 && paso3 % 2 ? "stats" : "confirmar";   // sin alineación: «a confirmar» y las estadísticas
+    if (!q) return est365 && paso3 % 2 ? "stats" : "confirmar";   // sin alineación: el escudo grande (sin texto) y las estadísticas
     if (["cancha", "lista", "suplentes"].includes(fija)) return fija;
     let v = PASOS[paso3 % PASOS.length]; if (v === "suplentes" && !q.sups.length) v = "lista"; if (v === "stats" && !est365) v = "cancha"; return v;
   }
@@ -1046,7 +1050,7 @@
     if (lado === "V" && cc && otro && cc.f === otro.f) cc = { f: cc.t, t: cc.f };   // mismos colores: el visitante va al revés
     const v = vistaDe(q, lado), cuerpo = h - G3.CAB;
     const cab = `<div class="c3-cab"${cc ? ` style="background:${cc.f};color:${cc.t}"` : ""}>${img(e.escudo)}<b class="ajusta">${esc(e.nombre)}</b>${q && q.forma ? `<span>${esc(q.forma)}</span>` : ""}</div>`;
-    const cuerpoH = v === "confirmar" ? `<div class="c3-conf">${img(e.escudo)}<b>Alineación a confirmar</b></div>` : v === "stats" ? stats3(lado, cc) : v === "cancha" ? cancha3(q, G3.CW, cuerpo, cc) : v === "lista" ? lista3(q, cc) : suplentes3(q, cc);
+    const cuerpoH = v === "confirmar" ? `<div class="c3-conf">${img(e.escudo)}</div>` : v === "stats" ? stats3(lado, cc) : v === "cancha" ? cancha3(q, G3.CW, cuerpo, cc) : v === "lista" ? lista3(q, cc) : suplentes3(q, cc);
     return { clave: v + "|" + (v === "stats" ? JSON.stringify(est365 && est365[lado]) : "") + JSON.stringify(q && q.once.map((o) => [o.ahora.num, o.ahora.nombre, o.ev.length, o.ent])) + JSON.stringify(q && q.sups.map((s) => [s.entro, s.sale && s.sale.num])) + (cc ? cc.f : "") + e.nombre + h + (q ? q.dt : ""),
       html: `<div class="c3-col" style="left:${x}px;top:${G3.Y}px;width:${G3.CW}px;height:${h}px">${cab}<div class="c3-cuerpo" style="height:${cuerpo}px"><div class="c3-vista entra">${cuerpoH}</div></div></div>` };
   }
@@ -1264,7 +1268,7 @@
     const e = (n) => T.escudo(null, [n], "");
     return { manual: true, liga: "manual", estado: "in", reloj: "67'", periodo: 2, estadio: "Gran Parque Central", torneo: "Demo", faseTxt: "Fecha 12",
       l: { nombre: "Nacional", goles: 0, escudo: e("Nacional") }, v: { nombre: "Liverpool", goles: 1, escudo: e("Liverpool") },
-      inc: [{ lado: "L", min: "58'", tipo: "roja", nombre: "Nombre Apellido" }, { lado: "V", min: "32'", tipo: "gol", nombre: "Nombre Apellido" }] };
+      alin: [], inc: [{ lado: "L", min: "58'", tipo: "roja", nombre: "Nombre Apellido" }, { lado: "V", min: "32'", tipo: "gol", nombre: "Nombre Apellido" }] };
   }
 
   // logo: barrido cada 30 s
