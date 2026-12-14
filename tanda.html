@@ -354,7 +354,10 @@
     if (d.tipo !== "ticker-resultados") return;
     recibido = true;
     const RANGO = { in: 0, post: 1, pre: 2 };
-    resultados = (d.items || []).slice()
+    // solo lo que está en vivo, lo de hoy y lo de ayer (día de Montevideo); lo demás no sale
+    const diaMvd = (t) => new Date(new Date(t).getTime() - 3 * 36e5).toISOString().slice(0, 10);
+    const hoy = diaMvd(Date.now()), ayer = diaMvd(Date.now() - 864e5);
+    resultados = (d.items || []).filter((x) => x.estado === "in" || (x.inicio && [hoy, ayer].includes(diaMvd(x.inicio))))
       .sort((a, b) => b.prioridad - a.prioridad || (RANGO[a.estado] ?? 1) - (RANGO[b.estado] ?? 1))
       .slice(0, TC.maxDestacados || 10);
     // si el partido que está en pantalla cambió (gol, minuto), se actualiza sin animar
